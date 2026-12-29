@@ -301,8 +301,70 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawServerEnvironment() {
+    // Subtle cyber grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.lineWidth = 1;
+    const gridSize = 40;
+    for (let x = 0; x <= canvas.width; x += gridSize) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= canvas.height; y += gridSize) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+    }
+
+    // Clearly distinguishable server locations (4 zones)
+    const servers = [
+      { id: 'SRV-01', x: 110 },
+      { id: 'SRV-02', x: 290 },
+      { id: 'SRV-03', x: 510 },
+      { id: 'SRV-04', x: 690 },
+    ];
+
+    for (const srv of servers) {
+      const rackW = 96;
+      const rackH = 150;
+      const rackX = srv.x - rackW / 2;
+      const rackY = canvas.height - rackH - 12;
+
+      // Server rack body
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(rackX, rackY, rackW, rackH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Server blades / status LEDs
+      for (let row = 0; row < 4; row++) {
+        const slotY = rackY + 28 + row * 26;
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+        ctx.fillRect(rackX + 10, slotY, rackW - 20, 16);
+
+        ctx.fillStyle = row % 2 === 0 ? '#22d3ee' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(rackX + 18, slotY + 8, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Server location label
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(srv.id, srv.x, rackY + 18);
+    }
+  }
+
   function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawServerEnvironment();
     drawItems();
     drawCloud();
     drawParticles();
