@@ -446,9 +446,10 @@
       ctx.lineWidth = 1;
       ctx.strokeRect(barX, barY, barW, barH);
 
+      const available = srv.capacity - srv.load;
       ctx.fillStyle = '#e2e8f0';
-      ctx.font = '11px monospace';
-      ctx.fillText(`${srv.load}/${srv.capacity}`, srv.x, rackY + rackH - 10);
+      ctx.font = '10px monospace';
+      ctx.fillText(`${srv.load}/${srv.capacity} (${available} free)`, srv.x, rackY + rackH - 10);
     }
   }
 
