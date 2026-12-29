@@ -3,6 +3,7 @@
   const ctx = canvas.getContext('2d');
 
   const scoreEl = document.getElementById('score');
+  const timerEl = document.getElementById('timer');
   const highScoreEl = document.getElementById('high-score');
   const tiltIndicatorEl = document.getElementById('tilt-indicator');
   const finalScoreEl = document.getElementById('final-score');
@@ -79,6 +80,7 @@
     cloud.angularVelocity = 0;
     cloud.playerOffset = 0;
     scoreEl.textContent = '0';
+    timerEl.textContent = '00:00';
     updateTiltMeter();
   }
 
@@ -187,8 +189,16 @@
       Math.abs(ratio) > 0.7 ? '#ff6b6b' : Math.abs(ratio) > 0.4 ? '#ffa94d' : '#ffe066';
   }
 
+  function formatTime(seconds) {
+    const total = Math.floor(seconds);
+    const mins = String(Math.floor(total / 60)).padStart(2, '0');
+    const secs = String(total % 60).padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+
   function update(dt) {
     elapsed += dt;
+    timerEl.textContent = formatTime(elapsed);
 
     // Player weight shift
     const shiftSpeed = 2.6;
