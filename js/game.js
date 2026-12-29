@@ -48,10 +48,10 @@
 
   function createServers() {
     return [
-      { id: 'SRV-01', x: 110, y: canvas.height - 162, width: 96, height: 150, load: 20, capacity: 100 },
-      { id: 'SRV-02', x: 290, y: canvas.height - 162, width: 96, height: 150, load: 45, capacity: 100 },
-      { id: 'SRV-03', x: 510, y: canvas.height - 162, width: 96, height: 150, load: 15, capacity: 100 },
-      { id: 'SRV-04', x: 690, y: canvas.height - 162, width: 96, height: 150, load: 60, capacity: 100 },
+      { id: 'SRV-01', x: 110, y: canvas.height - 162, width: 96, height: 150, load: 20, capacity: 100, overloaded: false, overloadTimer: 0, overloadReason: '' },
+      { id: 'SRV-02', x: 290, y: canvas.height - 162, width: 96, height: 150, load: 45, capacity: 100, overloaded: false, overloadTimer: 0, overloadReason: '' },
+      { id: 'SRV-03', x: 510, y: canvas.height - 162, width: 96, height: 150, load: 15, capacity: 100, overloaded: false, overloadTimer: 0, overloadReason: '' },
+      { id: 'SRV-04', x: 690, y: canvas.height - 162, width: 96, height: 150, load: 60, capacity: 100, overloaded: false, overloadTimer: 0, overloadReason: '' },
     ];
   }
 
@@ -143,10 +143,17 @@
 
   function assignWorkloadToServer(workload, server) {
     if (server.load + workload.value > server.capacity) {
+      const available = server.capacity - server.load;
+      server.overloaded = true;
+      server.overloadTimer = 2.0;
+      server.overloadReason = `+${workload.value} > ${available} free`;
       spawnParticles(server.x, server.y + 20, '#f87171');
       return false;
     }
 
+    server.overloaded = false;
+    server.overloadTimer = 0;
+    server.overloadReason = '';
     server.load += workload.value;
     score += workload.value;
     scoreEl.textContent = score;
@@ -275,6 +282,18 @@
       p.life -= dt;
       if (p.life <= 0) particles.splice(i, 1);
     }
+
+    // Update server overload timers
+    for (const srv of servers) {
+      if (srv.overloadTimer > 0) {
+        srv.overloadTimer -= dt;
+        if (srv.overloadTimer <= 0) {
+          srv.overloaded = false;
+          srv.overloadTimer = 0;
+          srv.overloadReason = '';
+        }
+      }
+    }
   }
 
   function drawCloud() {
@@ -395,17 +414,21 @@
       const selectedW = workloads.find((w) => w.id === selectedWorkloadId);
       const canFit = selectedW ? srv.load + selectedW.value <= srv.capacity : true;
 
-      ctx.fillStyle = isHovered
+      ctx.fillStyle = srv.overloaded
+        ? 'rgba(239, 68, 68, 0.28)'
+        : isHovered
         ? canFit
           ? 'rgba(16, 185, 129, 0.22)'
           : 'rgba(239, 68, 68, 0.22)'
         : 'rgba(15, 23, 42, 0.85)';
-      ctx.strokeStyle = isHovered
+      ctx.strokeStyle = srv.overloaded
+        ? '#ef4444'
+        : isHovered
         ? canFit
           ? '#34d399'
           : '#f87171'
         : 'rgba(56, 189, 248, 0.35)';
-      ctx.lineWidth = isHovered ? 2.5 : 1.5;
+      ctx.lineWidth = srv.overloaded || isHovered ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.roundRect(rackX, rackY, rackW, rackH, 6);
       ctx.fill();
@@ -450,6 +473,15 @@
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '10px monospace';
       ctx.fillText(`${srv.load}/${srv.capacity} (${available} free)`, srv.x, rackY + rackH - 10);
+
+      if (srv.overloaded) {
+        ctx.fillStyle = '#ef4444';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText('OVERLOAD!', srv.x, rackY - 22);
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = '11px monospace';
+        ctx.fillText(srv.overloadReason, srv.x, rackY - 8);
+      }
     }
   }
 
