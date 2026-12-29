@@ -42,6 +42,8 @@
   let workloads = [];
   let nextWorkloadId = 1;
   let selectedWorkloadId = null;
+  let draggingWorkloadId = null;
+  let hoveredServerId = null;
   let workloadSpawnTimer = 0;
 
   function createServers() {
@@ -68,6 +70,8 @@
     workloads = [];
     nextWorkloadId = 1;
     selectedWorkloadId = null;
+    draggingWorkloadId = null;
+    hoveredServerId = null;
     workloadSpawnTimer = 0.6;
     servers = createServers();
     cloud.x = canvas.width / 2;
@@ -387,9 +391,21 @@
       const rackY = srv.y;
 
       // Server rack body
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.lineWidth = 1.5;
+      const isHovered = srv.id === hoveredServerId && selectedWorkloadId !== null;
+      const selectedW = workloads.find((w) => w.id === selectedWorkloadId);
+      const canFit = selectedW ? srv.load + selectedW.value <= srv.capacity : true;
+
+      ctx.fillStyle = isHovered
+        ? canFit
+          ? 'rgba(16, 185, 129, 0.22)'
+          : 'rgba(239, 68, 68, 0.22)'
+        : 'rgba(15, 23, 42, 0.85)';
+      ctx.strokeStyle = isHovered
+        ? canFit
+          ? '#34d399'
+          : '#f87171'
+        : 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = isHovered ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.roundRect(rackX, rackY, rackW, rackH, 6);
       ctx.fill();
@@ -508,6 +524,7 @@
       );
       if (clickedWorkload) {
         selectedWorkloadId = clickedWorkload.id;
+        draggingWorkloadId = clickedWorkload.id;
         return;
       }
 
@@ -531,9 +548,51 @@
     updatePointer(e.clientX);
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (e.buttons > 0) updatePointer(e.clientX);
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+
+    if (gameState === 'playing') {
+      if (draggingWorkloadId !== null) {
+        const dragged = workloads.find((w) => w.id === draggingWorkloadId);
+        if (dragged) {
+          dragged.x = cx;
+          dragged.y = cy;
+        }
+      }
+
+      const hovered = servers.find(
+        (s) =>
+          cx >= s.x - s.width / 2 &&
+          cx <= s.x + s.width / 2 &&
+          cy >= s.y &&
+          cy <= s.y + s.height
+      );
+      hoveredServerId = hovered ? hovered.id : null;
+    }
+
+    if (e.buttons > 0 && draggingWorkloadId === null) {
+      updatePointer(e.clientX);
+    }
   });
-  window.addEventListener('pointerup', () => {
+  window.addEventListener('pointerup', (e) => {
+    if (gameState === 'playing' && draggingWorkloadId !== null) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+      const targetServer = servers.find(
+        (s) =>
+          cx >= s.x - s.width / 2 &&
+          cx <= s.x + s.width / 2 &&
+          cy >= s.y &&
+          cy <= s.y + s.height
+      );
+      const dragged = workloads.find((w) => w.id === draggingWorkloadId);
+      if (targetServer && dragged) {
+        assignWorkloadToServer(dragged, targetServer);
+      }
+      draggingWorkloadId = null;
+    }
     pointerX = null;
   });
 
