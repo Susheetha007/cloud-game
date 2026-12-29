@@ -38,6 +38,16 @@
 
   let items = [];
   let particles = [];
+  let servers = [];
+
+  function createServers() {
+    return [
+      { id: 'SRV-01', x: 110, y: canvas.height - 162, width: 96, height: 150, load: 20, capacity: 100 },
+      { id: 'SRV-02', x: 290, y: canvas.height - 162, width: 96, height: 150, load: 45, capacity: 100 },
+      { id: 'SRV-03', x: 510, y: canvas.height - 162, width: 96, height: 150, load: 15, capacity: 100 },
+      { id: 'SRV-04', x: 690, y: canvas.height - 162, width: 96, height: 150, load: 60, capacity: 100 },
+    ];
+  }
 
   const ITEM_TYPES = [
     { type: 'star', radius: 14, color: '#ffe066', points: 10, weight: 0.08, speed: 150 },
@@ -51,6 +61,7 @@
     spawnTimer = 0;
     items = [];
     particles = [];
+    servers = createServers();
     cloud.x = canvas.width / 2;
     cloud.angle = 0;
     cloud.angularVelocity = 0;
@@ -319,19 +330,12 @@
       ctx.stroke();
     }
 
-    // Clearly distinguishable server locations (4 zones)
-    const servers = [
-      { id: 'SRV-01', x: 110 },
-      { id: 'SRV-02', x: 290 },
-      { id: 'SRV-03', x: 510 },
-      { id: 'SRV-04', x: 690 },
-    ];
-
+    // Clearly distinguishable server objects with workload capacity indicators
     for (const srv of servers) {
-      const rackW = 96;
-      const rackH = 150;
+      const rackW = srv.width;
+      const rackH = srv.height;
       const rackX = srv.x - rackW / 2;
-      const rackY = canvas.height - rackH - 12;
+      const rackY = srv.y;
 
       // Server rack body
       ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
@@ -343,14 +347,14 @@
       ctx.stroke();
 
       // Server blades / status LEDs
-      for (let row = 0; row < 4; row++) {
-        const slotY = rackY + 28 + row * 26;
+      for (let row = 0; row < 3; row++) {
+        const slotY = rackY + 26 + row * 22;
         ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
-        ctx.fillRect(rackX + 10, slotY, rackW - 20, 16);
+        ctx.fillRect(rackX + 10, slotY, rackW - 20, 14);
 
         ctx.fillStyle = row % 2 === 0 ? '#22d3ee' : '#38bdf8';
         ctx.beginPath();
-        ctx.arc(rackX + 18, slotY + 8, 2.5, 0, Math.PI * 2);
+        ctx.arc(rackX + 18, slotY + 7, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -359,6 +363,27 @@
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
       ctx.fillText(srv.id, srv.x, rackY + 18);
+
+      // Workload capacity bar & text
+      const ratio = Math.max(0, Math.min(1, srv.load / srv.capacity));
+      const barW = rackW - 20;
+      const barH = 10;
+      const barX = rackX + 10;
+      const barY = rackY + rackH - 32;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
+      ctx.fillRect(barX, barY, barW, barH);
+
+      ctx.fillStyle = ratio >= 0.8 ? '#f87171' : ratio >= 0.5 ? '#fbbf24' : '#34d399';
+      ctx.fillRect(barX, barY, barW * ratio, barH);
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, barW, barH);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '11px monospace';
+      ctx.fillText(`${srv.load}/${srv.capacity}`, srv.x, rackY + rackH - 10);
     }
   }
 
@@ -409,5 +434,6 @@
   restartBtn.addEventListener('click', startGame);
 
   // Initial draw
+  servers = createServers();
   render();
 })();
