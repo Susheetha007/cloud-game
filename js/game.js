@@ -39,6 +39,10 @@
   let items = [];
   let particles = [];
   let servers = [];
+  let workloads = [];
+  let nextWorkloadId = 1;
+  let selectedWorkloadId = null;
+  let workloadSpawnTimer = 0;
 
   function createServers() {
     return [
@@ -61,6 +65,10 @@
     spawnTimer = 0;
     items = [];
     particles = [];
+    workloads = [];
+    nextWorkloadId = 1;
+    selectedWorkloadId = null;
+    workloadSpawnTimer = 0.6;
     servers = createServers();
     cloud.x = canvas.width / 2;
     cloud.angle = 0;
@@ -111,6 +119,40 @@
     });
   }
 
+  function spawnWorkload() {
+    if (workloads.length >= 4) return;
+    const values = [10, 15, 20, 25, 30];
+    const value = values[Math.floor(Math.random() * values.length)];
+    const margin = 90;
+    const x = margin + Math.random() * (canvas.width - margin * 2);
+    const y = 70 + Math.random() * 140;
+
+    workloads.push({
+      id: nextWorkloadId++,
+      x,
+      y,
+      radius: 22,
+      value,
+      color: value >= 25 ? '#f472b6' : value >= 15 ? '#38bdf8' : '#34d399',
+    });
+  }
+
+  function assignWorkloadToServer(workload, server) {
+    if (server.load + workload.value > server.capacity) {
+      spawnParticles(server.x, server.y + 20, '#f87171');
+      return false;
+    }
+
+    server.load += workload.value;
+    score += workload.value;
+    scoreEl.textContent = score;
+    spawnParticles(server.x, server.y + 20, workload.color);
+
+    const idx = workloads.findIndex((w) => w.id === workload.id);
+    if (idx !== -1) workloads.splice(idx, 1);
+    if (selectedWorkloadId === workload.id) selectedWorkloadId = null;
+    return true;
+  }
   function spawnParticles(x, y, color) {
     for (let i = 0; i < 8; i++) {
       const angle = (Math.PI * 2 * i) / 8 + Math.random() * 0.4;
@@ -170,6 +212,13 @@
     if (spawnTimer <= 0) {
       spawnItem();
       spawnTimer = spawnInterval;
+    }
+
+    // Spawn assignable workloads
+    workloadSpawnTimer -= dt;
+    if (workloadSpawnTimer <= 0) {
+      spawnWorkload();
+      workloadSpawnTimer = 2.2;
     }
 
     // Update items & check collisions with tilted cloud
@@ -387,9 +436,34 @@
     }
   }
 
+  function drawWorkloads() {
+    for (const w of workloads) {
+      const isSelected = w.id === selectedWorkloadId;
+      ctx.save();
+      ctx.translate(w.x, w.y);
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = isSelected ? '#fde047' : w.color;
+      ctx.lineWidth = isSelected ? 3 : 2;
+      ctx.beginPath();
+      ctx.roundRect(-w.radius, -w.radius, w.radius * 2, w.radius * 2, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = w.color;
+      ctx.font = 'bold 13px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`+${w.value}`, 0, 0);
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     drawServerEnvironment();
+    drawWorkloads();
     drawItems();
     drawCloud();
     drawParticles();
@@ -422,7 +496,40 @@
     pointerX = ((clientX - rect.left) / rect.width) * canvas.width;
   }
 
-  canvas.addEventListener('pointerdown', (e) => updatePointer(e.clientX));
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+
+    if (gameState === 'playing') {
+      // Check if clicking a workload
+      const clickedWorkload = workloads.find(
+        (w) => Math.abs(cx - w.x) <= w.radius && Math.abs(cy - w.y) <= w.radius
+      );
+      if (clickedWorkload) {
+        selectedWorkloadId = clickedWorkload.id;
+        return;
+      }
+
+      // Check if clicking a server while a workload is selected
+      if (selectedWorkloadId !== null) {
+        const clickedServer = servers.find(
+          (s) =>
+            cx >= s.x - s.width / 2 &&
+            cx <= s.x + s.width / 2 &&
+            cy >= s.y &&
+            cy <= s.y + s.height
+        );
+        const selected = workloads.find((w) => w.id === selectedWorkloadId);
+        if (clickedServer && selected) {
+          assignWorkloadToServer(selected, clickedServer);
+          return;
+        }
+      }
+    }
+
+    updatePointer(e.clientX);
+  });
   canvas.addEventListener('pointermove', (e) => {
     if (e.buttons > 0) updatePointer(e.clientX);
   });
