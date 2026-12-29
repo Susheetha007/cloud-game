@@ -1,0 +1,351 @@
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const scoreEl = document.getElementById('score');
+  const highScoreEl = document.getElementById('high-score');
+  const tiltIndicatorEl = document.getElementById('tilt-indicator');
+  const finalScoreEl = document.getElementById('final-score');
+  const startOverlay = document.getElementById('start-overlay');
+  const gameoverOverlay = document.getElementById('gameover-overlay');
+  const startBtn = document.getElementById('start-btn');
+  const restartBtn = document.getElementById('restart-btn');
+
+  const HIGH_SCORE_KEY = 'cloud_balancer_high_score';
+  const MAX_TILT_RAD = 0.55; // ~31.5 degrees before tipping over
+
+  let highScore = Number(localStorage.getItem(HIGH_SCORE_KEY) || 0);
+  highScoreEl.textContent = highScore;
+
+  const keys = { left: false, right: false };
+  let pointerX = null;
+
+  let gameState = 'idle'; // 'idle' | 'playing' | 'gameover'
+  let score = 0;
+  let lastTime = 0;
+  let spawnTimer = 0;
+  let elapsed = 0;
+
+  const cloud = {
+    x: canvas.width / 2,
+    y: canvas.height - 95,
+    width: 220,
+    height: 36,
+    angle: 0,
+    angularVelocity: 0,
+    playerOffset: 0, // -1 to 1, player's weight shift
+  };
+
+  let items = [];
+  let particles = [];
+
+  const ITEM_TYPES = [
+    { type: 'star', radius: 14, color: '#ffe066', points: 10, weight: 0.08, speed: 150 },
+    { type: 'raindrop', radius: 11, color: '#a5f3fc', points: 5, weight: 0.05, speed: 185 },
+    { type: 'anvil', radius: 16, color: '#334155', points: 0, weight: 0.35, speed: 210 },
+  ];
+
+  function resetGame() {
+    score = 0;
+    elapsed = 0;
+    spawnTimer = 0;
+    items = [];
+    particles = [];
+    cloud.x = canvas.width / 2;
+    cloud.angle = 0;
+    cloud.angularVelocity = 0;
+    cloud.playerOffset = 0;
+    scoreEl.textContent = '0';
+    updateTiltMeter();
+  }
+
+  function startGame() {
+    resetGame();
+    gameState = 'playing';
+    startOverlay.classList.add('hidden');
+    gameoverOverlay.classList.add('hidden');
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function endGame() {
+    gameState = 'gameover';
+    finalScoreEl.textContent = score;
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem(HIGH_SCORE_KEY, String(highScore));
+      highScoreEl.textContent = highScore;
+    }
+    gameoverOverlay.classList.remove('hidden');
+  }
+
+  function spawnItem() {
+    const roll = Math.random();
+    let template = ITEM_TYPES[0];
+    if (roll < 0.25) {
+      template = ITEM_TYPES[2]; // anvil
+    } else if (roll < 0.65) {
+      template = ITEM_TYPES[1]; // raindrop
+    }
+
+    const difficultyBoost = Math.min(elapsed * 2.5, 120);
+    const margin = 90;
+    const x = margin + Math.random() * (canvas.width - margin * 2);
+
+    items.push({
+      ...template,
+      x,
+      y: -25,
+      vy: template.speed + difficultyBoost,
+    });
+  }
+
+  function spawnParticles(x, y, color) {
+    for (let i = 0; i < 8; i++) {
+      const angle = (Math.PI * 2 * i) / 8 + Math.random() * 0.4;
+      const speed = 40 + Math.random() * 80;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.45,
+        color,
+      });
+    }
+  }
+
+  function updateTiltMeter() {
+    const ratio = Math.max(-1, Math.min(1, cloud.angle / MAX_TILT_RAD));
+    const percent = 50 + ratio * 45;
+    tiltIndicatorEl.style.left = `${percent}%`;
+    tiltIndicatorEl.style.backgroundColor =
+      Math.abs(ratio) > 0.7 ? '#ff6b6b' : Math.abs(ratio) > 0.4 ? '#ffa94d' : '#ffe066';
+  }
+
+  function update(dt) {
+    elapsed += dt;
+
+    // Player weight shift
+    const shiftSpeed = 2.6;
+    if (keys.left) cloud.playerOffset = Math.max(-1, cloud.playerOffset - shiftSpeed * dt);
+    else if (keys.right) cloud.playerOffset = Math.min(1, cloud.playerOffset + shiftSpeed * dt);
+    else if (pointerX !== null) {
+      const target = Math.max(-1, Math.min(1, (pointerX - cloud.x) / (cloud.width / 2)));
+      cloud.playerOffset += (target - cloud.playerOffset) * Math.min(1, dt * 10);
+    } else {
+      cloud.playerOffset *= Math.pow(0.08, dt);
+    }
+
+    // Subtle wind disturbance
+    const windTorque = Math.sin(elapsed * 0.9) * 0.14;
+    const playerTorque = cloud.playerOffset * 1.65;
+    const restoringTorque = -cloud.angle * 1.1;
+
+    cloud.angularVelocity += (windTorque + playerTorque + restoringTorque) * dt;
+    cloud.angularVelocity *= Math.pow(0.35, dt); // damping
+    cloud.angle += cloud.angularVelocity * dt;
+
+    updateTiltMeter();
+
+    if (Math.abs(cloud.angle) >= MAX_TILT_RAD) {
+      endGame();
+      return;
+    }
+
+    // Spawn falling items
+    spawnTimer -= dt;
+    const spawnInterval = Math.max(0.42, 1.15 - elapsed * 0.015);
+    if (spawnTimer <= 0) {
+      spawnItem();
+      spawnTimer = spawnInterval;
+    }
+
+    // Update items & check collisions with tilted cloud
+    const cos = Math.cos(cloud.angle);
+    const sin = Math.sin(cloud.angle);
+
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      item.y += item.vy * dt;
+
+      // Transform item into cloud's local coordinates
+      const dx = item.x - cloud.x;
+      const dy = item.y - cloud.y;
+      const localX = dx * cos + dy * sin;
+      const localY = -dx * sin + dy * cos;
+
+      const halfW = cloud.width / 2;
+      const halfH = cloud.height / 2;
+
+      if (
+        Math.abs(localX) <= halfW + item.radius * 0.6 &&
+        localY + item.radius >= -halfH &&
+        localY - item.radius <= halfH
+      ) {
+        // Hit the cloud
+        const impactArm = localX / halfW; // -1 to 1
+        cloud.angularVelocity += impactArm * item.weight * 4.5;
+
+        if (item.type === 'anvil') {
+          spawnParticles(item.x, item.y, '#94a3b8');
+        } else {
+          score += item.points;
+          scoreEl.textContent = score;
+          spawnParticles(item.x, item.y, item.color);
+        }
+        items.splice(i, 1);
+        continue;
+      }
+
+      if (item.y - item.radius > canvas.height) {
+        items.splice(i, 1);
+      }
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function drawCloud() {
+    ctx.save();
+    ctx.translate(cloud.x, cloud.y);
+    ctx.rotate(cloud.angle);
+
+    // Main cloud body
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.2)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 6;
+
+    const w = cloud.width;
+    const h = cloud.height;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
+    ctx.fill();
+
+    // Fluffy puffs on top
+    ctx.shadowColor = 'transparent';
+    const puffs = [
+      { x: -65, y: -12, r: 26 },
+      { x: -20, y: -20, r: 32 },
+      { x: 28, y: -18, r: 28 },
+      { x: 70, y: -10, r: 22 },
+    ];
+    for (const puff of puffs) {
+      ctx.beginPath();
+      ctx.arc(puff.x, puff.y, puff.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player weight marker
+    const markerX = cloud.playerOffset * (w / 2 - 22);
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(markerX, -2, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawItems() {
+    for (const item of items) {
+      ctx.save();
+      ctx.translate(item.x, item.y);
+      ctx.fillStyle = item.color;
+
+      if (item.type === 'star') {
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const outerAngle = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+          const innerAngle = outerAngle + Math.PI / 5;
+          const ox = Math.cos(outerAngle) * item.radius;
+          const oy = Math.sin(outerAngle) * item.radius;
+          const ix = Math.cos(innerAngle) * (item.radius * 0.45);
+          const iy = Math.sin(innerAngle) * (item.radius * 0.45);
+          if (i === 0) ctx.moveTo(ox, oy);
+          else ctx.lineTo(ox, oy);
+          ctx.lineTo(ix, iy);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (item.type === 'raindrop') {
+        ctx.beginPath();
+        ctx.moveTo(0, -item.radius);
+        ctx.quadraticCurveTo(item.radius, 2, 0, item.radius);
+        ctx.quadraticCurveTo(-item.radius, 2, 0, -item.radius);
+        ctx.fill();
+      } else {
+        // Anvil
+        ctx.fillRect(-item.radius, -item.radius * 0.5, item.radius * 2, item.radius);
+        ctx.fillRect(-item.radius * 0.6, item.radius * 0.3, item.radius * 1.2, item.radius * 0.5);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / 0.45);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawItems();
+    drawCloud();
+    drawParticles();
+  }
+
+  function loop(now) {
+    if (gameState !== 'playing') return;
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    if (gameState === 'playing') {
+      requestAnimationFrame(loop);
+    }
+  }
+
+  // Input listeners
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  });
+
+  function updatePointer(clientX) {
+    const rect = canvas.getBoundingClientRect();
+    pointerX = ((clientX - rect.left) / rect.width) * canvas.width;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => updatePointer(e.clientX));
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.buttons > 0) updatePointer(e.clientX);
+  });
+  window.addEventListener('pointerup', () => {
+    pointerX = null;
+  });
+
+  startBtn.addEventListener('click', startGame);
+  restartBtn.addEventListener('click', startGame);
+
+  // Initial draw
+  render();
+})();
